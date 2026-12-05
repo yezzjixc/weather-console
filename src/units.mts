@@ -18,7 +18,14 @@ export function assertNever(value: never): never {
  * convertTemperature(21.5, "celsius")   // 21.5
  */
 export function convertTemperature(celsius: number, unit: TemperatureUnit): number {
-  throw new Error("Не реализовано: convertTemperature");
+  switch (unit) {
+    case "celsius":
+      return celsius;
+    case "fahrenheit":
+      return (celsius * 9) / 5 + 32;
+    default:
+      return assertNever(unit);
+  }
 }
 
 /**
@@ -32,7 +39,14 @@ export function convertTemperature(celsius: number, unit: TemperatureUnit): numb
  * formatTemperature(NaN)               // "нет данных"
  */
 export function formatTemperature(celsius: number, unit: TemperatureUnit = "celsius"): string {
-  throw new Error("Не реализовано: formatTemperature");
+  if (Number.isNaN(celsius)) {
+    return "нет данных";
+  }
+
+  const temperature = Math.round(convertTemperature(celsius, unit));
+  const sign = temperature > 0 ? "+" : "";
+  const symbol = unit === "celsius" ? "°C" : "°F";
+  return `${sign}${temperature} ${symbol}`;
 }
 
 /**
@@ -45,8 +59,13 @@ export function formatTemperature(celsius: number, unit: TemperatureUnit = "cels
  * formatPrecipitation(undefined) // "нет данных"
  */
 export function formatPrecipitation(mm: number | null | undefined): string {
-  throw new Error("Не реализовано: formatPrecipitation");
+  if (mm === null || mm === undefined) {
+    return "нет данных";
+  }
+  return mm === 0 ? "без осадков" : `${mm} мм`;
 }
+
+const compassDirections: readonly Compass[] = ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"];
 
 /**
  * Сторона света, откуда дует ветер, по направлению в градусах.
@@ -68,7 +87,13 @@ export function formatPrecipitation(mm: number | null | undefined): string {
  * Номер сектора — Math.round(угол / 45) % 8.
  */
 export function windDirection(degrees: number): Compass {
-  throw new Error("Не реализовано: windDirection");
+  if (!Number.isFinite(degrees)) {
+    throw new RangeError("Направление ветра должно быть конечным числом");
+  }
+
+  const angle = ((degrees % 360) + 360) % 360;
+  const sector = Math.round(angle / 45) % compassDirections.length;
+  return compassDirections[sector];
 }
 
 /**
@@ -80,7 +105,11 @@ export function windDirection(degrees: number): Compass {
  * formatWind(0.3, 90)  // "штиль"
  */
 export function formatWind(speed: number, degrees: number): string {
-  throw new Error("Не реализовано: formatWind");
+  const roundedSpeed = Math.round(speed);
+  if (roundedSpeed === 0) {
+    return "штиль";
+  }
+  return `${roundedSpeed} м/с, ${windDirection(degrees)}`;
 }
 
 /**
@@ -97,7 +126,22 @@ export function formatWind(speed: number, degrees: number): string {
  *   всё прочее               → "?"
  */
 export function conditionIcon(id: number): string {
-  throw new Error("Не реализовано: conditionIcon");
+  switch (Math.floor(id / 100)) {
+    case 2:
+      return "⚡";
+    case 3:
+      return "💧";
+    case 5:
+      return "☔";
+    case 6:
+      return "❄";
+    case 7:
+      return "🌫";
+    case 8:
+      return id === 800 ? "☀" : "☁";
+    default:
+      return "?";
+  }
 }
 
 /**
@@ -114,7 +158,17 @@ export function conditionIcon(id: number): string {
  * parseCoordinate("91", "longitude")     // 91
  */
 export function parseCoordinate(input: string, kind: "latitude" | "longitude"): number | undefined {
-  throw new Error("Не реализовано: parseCoordinate");
+  const text = input.trim();
+  if (text === "") {
+    return undefined;
+  }
+
+  const coordinate = Number(text.replace(",", "."));
+  const limit = kind === "latitude" ? 90 : 180;
+  if (!Number.isFinite(coordinate) || Math.abs(coordinate) > limit) {
+    return undefined;
+  }
+  return coordinate;
 }
 
 /**
@@ -126,5 +180,10 @@ export function parseCoordinate(input: string, kind: "latitude" | "longitude"): 
  * parseCoordinates("55.75", "abc")   // undefined
  */
 export function parseCoordinates(latitude: string, longitude: string): Coordinates | undefined {
-  throw new Error("Не реализовано: parseCoordinates");
+  const parsedLatitude = parseCoordinate(latitude, "latitude");
+  const parsedLongitude = parseCoordinate(longitude, "longitude");
+  if (parsedLatitude === undefined || parsedLongitude === undefined) {
+    return undefined;
+  }
+  return [parsedLatitude, parsedLongitude];
 }
