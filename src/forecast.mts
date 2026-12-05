@@ -6,6 +6,7 @@ import type {
   DayForecast,
   RawCurrent,
   RawForecast,
+  RawForecastEntry,
 } from "./types.mts";
 
 /**
@@ -15,7 +16,7 @@ import type {
  * cityLabel({ name: "Атлантида", latitude: 0, longitude: 0 })                     // "Атлантида"
  */
 export function cityLabel(city: City): string {
-  throw new Error("Не реализовано: cityLabel");
+  return city.country ? `${city.name}, ${city.country}` : city.name;
 }
 
 /**
@@ -23,7 +24,7 @@ export function cityLabel(city: City): string {
  * Название не сравниваем — «Москва» и «Moscow» с одними координатами это один город.
  */
 export function sameCity(a: City, b: City): boolean {
-  throw new Error("Не реализовано: sameCity");
+  return a.latitude === b.latitude && a.longitude === b.longitude;
 }
 
 /**
@@ -42,7 +43,19 @@ export function sameCity(a: City, b: City): boolean {
  * Здесь пригодятся `?.` и `??`. Свойство с именем "1h" читается так: raw.rain?.["1h"].
  */
 export function toCurrentWeather(raw: RawCurrent): CurrentWeather {
-  throw new Error("Не реализовано: toCurrentWeather");
+  const condition = raw.weather[0];
+  const rain = raw.rain?.["1h"] ?? 0;
+  const snow = raw.snow?.["1h"] ?? 0;
+  return {
+    temperature: raw.main.temp,
+    feelsLike: raw.main.feels_like,
+    humidity: raw.main.humidity,
+    windSpeed: raw.wind.speed,
+    windDegrees: raw.wind.deg ?? 0,
+    conditionId: condition?.id ?? 0,
+    description: condition?.description ?? "нет данных",
+    precipitation: rain + snow,
+  };
 }
 
 /**
@@ -60,7 +73,8 @@ export function toCurrentWeather(raw: RawCurrent): CurrentWeather {
  * и возьмите от строки первые 10 символов.
  */
 export function localDate(unixSeconds: number, timezoneSeconds: number): string {
-  throw new Error("Не реализовано: localDate");
+  const localMilliseconds = (unixSeconds + timezoneSeconds) * 1000;
+  return new Date(localMilliseconds).toISOString().slice(0, 10);
 }
 
 /**
@@ -75,7 +89,20 @@ export function localDate(unixSeconds: number, timezoneSeconds: number): string 
  * (reduce в объект Record<string, number>), затем найдите максимум.
  */
 export function mostFrequent(items: readonly string[]): string | undefined {
-  throw new Error("Не реализовано: mostFrequent");
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    counts.set(item, (counts.get(item) ?? 0) + 1);
+  }
+
+  let mostCommon: string | undefined;
+  let highestCount = 0;
+  for (const [item, count] of counts) {
+    if (count > highestCount) {
+      mostCommon = item;
+      highestCount = count;
+    }
+  }
+  return mostCommon;
 }
 
 /**
@@ -97,7 +124,39 @@ export function mostFrequent(items: readonly string[]): string | undefined {
  * Для пустого list — пустой массив.
  */
 export function groupByDay(raw: RawForecast): DayForecast[] {
-  throw new Error("Не реализовано: groupByDay");
+  const entriesByDate = new Map<string, RawForecastEntry[]>();
+  for (const entry of raw.list) {
+    const date = localDate(entry.dt, raw.city.timezone);
+    const entries = entriesByDate.get(date);
+    if (entries === undefined) {
+      entriesByDate.set(date, [entry]);
+    } else {
+      entries.push(entry);
+    }
+  }
+
+  const days: DayForecast[] = [];
+  for (const [date, entries] of entriesByDate) {
+    const temperatures = entries.map((entry) => entry.main.temp);
+    const descriptions: string[] = [];
+    let precipitation = 0;
+    for (const entry of entries) {
+      precipitation += (entry.rain?.["3h"] ?? 0) + (entry.snow?.["3h"] ?? 0);
+      const description = entry.weather[0]?.description;
+      if (description !== undefined) {
+        descriptions.push(description);
+      }
+    }
+
+    days.push({
+      date,
+      min: Math.min(...temperatures),
+      max: Math.max(...temperatures),
+      precipitation: Math.round(precipitation * 10) / 10,
+      description: mostFrequent(descriptions) ?? "нет данных",
+    });
+  }
+  return days;
 }
 
 /**
@@ -105,12 +164,21 @@ export function groupByDay(raw: RawForecast): DayForecast[] {
  * Если таких несколько — первый из них. Для пустого массива — `undefined`.
  */
 export function warmestDay(days: readonly DayForecast[]): DayForecast | undefined {
-  throw new Error("Не реализовано: warmestDay");
+  return days.reduce<DayForecast | undefined>((warmest, day) => {
+    if (warmest === undefined || day.max > warmest.max) {
+      return day;
+    }
+    return warmest;
+  }, undefined);
 }
 
 /** Сводка за несколько дней. */
 export interface WeekSummary {
-  // TODO: опишите поля: min, max, totalPrecipitation, rainyDays — числа; warmestDate — строка
+  min: number;
+  max: number;
+  totalPrecipitation: number;
+  rainyDays: number;
+  warmestDate: string;
 }
 
 /**
@@ -122,7 +190,29 @@ export interface WeekSummary {
  *   warmestDate        — дата самого тёплого дня (есть готовая функция).
  */
 export function summarize(days: readonly DayForecast[]): WeekSummary | undefined {
-  throw new Error("Не реализовано: summarize");
+  const warmest = warmestDay(days);
+  if (warmest === undefined) {
+    return undefined;
+  }
+
+  let min = warmest.min;
+  let totalPrecipitation = 0;
+  let rainyDays = 0;
+  for (const day of days) {
+    min = Math.min(min, day.min);
+    totalPrecipitation += day.precipitation;
+    if (day.precipitation >= 1) {
+      rainyDays += 1;
+    }
+  }
+
+  return {
+    min,
+    max: warmest.max,
+    totalPrecipitation: Math.round(totalPrecipitation * 10) / 10,
+    rainyDays,
+    warmestDate: warmest.date,
+  };
 }
 
 /**
@@ -130,7 +220,7 @@ export function summarize(days: readonly DayForecast[]): WeekSummary | undefined
  * Исходный массив менять нельзя: `sort` мутирует, поэтому сортируйте копию.
  */
 export function rankByTemperature(items: readonly CityWeather[]): CityWeather[] {
-  throw new Error("Не реализовано: rankByTemperature");
+  return [...items].sort((a, b) => b.current.temperature - a.current.temperature);
 }
 
 /**
@@ -139,7 +229,10 @@ export function rankByTemperature(items: readonly CityWeather[]): CityWeather[] 
  * Исходный массив менять нельзя.
  */
 export function addCity(cities: readonly City[], city: City): City[] {
-  throw new Error("Не реализовано: addCity");
+  if (cities.some((existing) => sameCity(existing, city))) {
+    return [...cities];
+  }
+  return [...cities, city];
 }
 
 /**
@@ -149,7 +242,8 @@ export function addCity(cities: readonly City[], city: City): City[] {
  * removeCity(cities, " москва ") // список без Москвы
  */
 export function removeCity(cities: readonly City[], name: string): City[] {
-  throw new Error("Не реализовано: removeCity");
+  const normalizedName = name.trim().toLowerCase();
+  return cities.filter((city) => city.name.trim().toLowerCase() !== normalizedName);
 }
 
 /**
@@ -157,5 +251,5 @@ export function removeCity(cities: readonly City[], name: string): City[] {
  * в таком виде программа сохраняет его в файл cities.json.
  */
 export function serializeCities(cities: readonly City[]): string {
-  throw new Error("Не реализовано: serializeCities");
+  return JSON.stringify(cities, null, 2);
 }
