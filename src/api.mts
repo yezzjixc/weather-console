@@ -1,5 +1,4 @@
 // Часть 3 (урок 3). Работа с сетью: fetch, промисы, проверка данных.
-import { HttpError } from "./errors.mts";
 import { groupByDay, toCurrentWeather } from "./forecast.mts";
 import type {
   City,
@@ -60,7 +59,11 @@ export function isOptionalAmount(value: unknown): value is RawAmount | undefined
  * БЕЗ параметров: url.origin + url.pathname.
  */
 export async function fetchJson(url: URL): Promise<unknown> {
-  throw new Error("Не реализовано: fetchJson");
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response.json();
 }
 
 /**
@@ -69,7 +72,14 @@ export async function fetchJson(url: URL): Promise<unknown> {
  * Необязательные country и state могут отсутствовать, но если они есть — это строки.
  */
 export function isCity(value: unknown): value is City {
-  throw new Error("Не реализовано: isCity");
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.latitude === "number" &&
+    typeof value.longitude === "number" &&
+    (value.country === undefined || typeof value.country === "string") &&
+    (value.state === undefined || typeof value.state === "string")
+  );
 }
 
 /**
@@ -80,7 +90,19 @@ export function isCity(value: unknown): value is City {
  *   rain и snow   — проходят isOptionalAmount.
  */
 export function isRawCurrent(value: unknown): value is RawCurrent {
-  throw new Error("Не реализовано: isRawCurrent");
+  return (
+    isRecord(value) &&
+    isConditions(value.weather) &&
+    isRecord(value.main) &&
+    typeof value.main.temp === "number" &&
+    typeof value.main.feels_like === "number" &&
+    typeof value.main.humidity === "number" &&
+    isRecord(value.wind) &&
+    typeof value.wind.speed === "number" &&
+    (value.wind.deg === undefined || typeof value.wind.deg === "number") &&
+    isOptionalAmount(value.rain) &&
+    isOptionalAmount(value.snow)
+  );
 }
 
 /**
@@ -91,7 +113,22 @@ export function isRawCurrent(value: unknown): value is RawCurrent {
  *             weather — isConditions; rain и snow — isOptionalAmount.
  */
 export function isRawForecast(value: unknown): value is RawForecast {
-  throw new Error("Не реализовано: isRawForecast");
+  if (!isRecord(value) || !isRecord(value.city) || typeof value.city.timezone !== "number") {
+    return false;
+  }
+  if (!Array.isArray(value.list)) {
+    return false;
+  }
+
+  return value.list.every((entry: unknown) =>
+    isRecord(entry) &&
+    typeof entry.dt === "number" &&
+    isRecord(entry.main) &&
+    typeof entry.main.temp === "number" &&
+    isConditions(entry.weather) &&
+    isOptionalAmount(entry.rain) &&
+    isOptionalAmount(entry.snow)
+  );
 }
 
 /**
@@ -102,7 +139,12 @@ export function isRawForecast(value: unknown): value is RawForecast {
  *   - элементы, которые не проходят isCity, молча отбросить.
  */
 export function parseCities(json: string): City[] {
-  throw new Error("Не реализовано: parseCities");
+  try {
+    const data: unknown = JSON.parse(json);
+    return Array.isArray(data) ? data.filter(isCity) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -131,7 +173,37 @@ export function parseCities(json: string): City[] {
  * country и state берите, только если это строки.
  */
 export async function searchCity(name: string, apiKey: string): Promise<City | undefined> {
-  throw new Error("Не реализовано: searchCity");
+  const url = new URL(GEOCODING_URL);
+  url.searchParams.set("q", name);
+  url.searchParams.set("limit", "1");
+  url.searchParams.set("appid", apiKey);
+
+  const data = await fetchJson(url);
+  if (!Array.isArray(data)) {
+    return undefined;
+  }
+
+  const place: unknown = data[0];
+  if (
+    !isRecord(place) ||
+    typeof place.name !== "string" ||
+    typeof place.lat !== "number" ||
+    typeof place.lon !== "number"
+  ) {
+    return undefined;
+  }
+
+  const city: City = { name: place.name, latitude: place.lat, longitude: place.lon };
+  if (isRecord(place.local_names) && typeof place.local_names.ru === "string") {
+    city.name = place.local_names.ru;
+  }
+  if (typeof place.country === "string") {
+    city.country = place.country;
+  }
+  if (typeof place.state === "string") {
+    city.state = place.state;
+  }
+  return city;
 }
 
 /**
@@ -145,7 +217,13 @@ export async function searchCity(name: string, apiKey: string): Promise<City | u
  * // "https://api.openweathermap.org/data/2.5/weather?lat=55.75&lon=37.62&appid=abc&units=metric&lang=ru"
  */
 export function weatherUrl(base: string, city: City, apiKey: string): URL {
-  throw new Error("Не реализовано: weatherUrl");
+  const url = new URL(base);
+  url.searchParams.set("lat", String(city.latitude));
+  url.searchParams.set("lon", String(city.longitude));
+  url.searchParams.set("appid", apiKey);
+  url.searchParams.set("units", "metric");
+  url.searchParams.set("lang", "ru");
+  return url;
 }
 
 /**
@@ -155,7 +233,11 @@ export function weatherUrl(base: string, city: City, apiKey: string): URL {
  * Результат получите готовой функцией toCurrentWeather из части 2.
  */
 export async function fetchCurrent(city: City, apiKey: string): Promise<CurrentWeather> {
-  throw new Error("Не реализовано: fetchCurrent");
+  const data = await fetchJson(weatherUrl(CURRENT_URL, city, apiKey));
+  if (!isRawCurrent(data)) {
+    throw new Error("Неожиданный формат ответа");
+  }
+  return toCurrentWeather(data);
 }
 
 /**
@@ -164,7 +246,11 @@ export async function fetchCurrent(city: City, apiKey: string): Promise<CurrentW
  * "Неожиданный формат ответа") и превратите его в дни функцией groupByDay.
  */
 export async function fetchForecast(city: City, apiKey: string): Promise<DayForecast[]> {
-  throw new Error("Не реализовано: fetchForecast");
+  const data = await fetchJson(weatherUrl(FORECAST_URL, city, apiKey));
+  if (!isRawForecast(data)) {
+    throw new Error("Неожиданный формат ответа");
+  }
+  return groupByDay(data);
 }
 
 /**
@@ -178,7 +264,11 @@ export async function fetchForecast(city: City, apiKey: string): Promise<DayFore
  * иначе программа не завершится, пока он не сработает.
  */
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  throw new Error("Не реализовано: withTimeout");
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Превышено время ожидания")), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -199,5 +289,14 @@ export async function loadMany<T>(
   cities: readonly City[],
   load: (city: City) => Promise<T>,
 ): Promise<LoadResult<T>[]> {
-  throw new Error("Не реализовано: loadMany");
+  const requests = cities.map(async (city) => load(city));
+  const results = await Promise.allSettled(requests);
+
+  return results.map((result, index) => {
+    const city = cities[index];
+    if (result.status === "fulfilled") {
+      return { status: "ok", city, value: result.value };
+    }
+    return { status: "error", city, error: result.reason };
+  });
 }
