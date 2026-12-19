@@ -1,4 +1,5 @@
 // Часть 3 (урок 3). Работа с сетью: fetch, промисы, проверка данных.
+import { HttpError } from "./errors.mts";
 import { groupByDay, toCurrentWeather } from "./forecast.mts";
 import type {
   City,
@@ -61,7 +62,7 @@ export function isOptionalAmount(value: unknown): value is RawAmount | undefined
 export async function fetchJson(url: URL): Promise<unknown> {
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+    throw new HttpError(response.status, url.origin + url.pathname);
   }
   return response.json();
 }
